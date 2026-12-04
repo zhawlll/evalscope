@@ -252,6 +252,8 @@ _CANONICAL_NAMES_BY_BASELINE = {
         'cvtg_ned',
         'cvtg_word_accuracy',
         'dpg_score',
+        'oneig_alignment_score',
+        'oneig_text_score',
         'unit_acc',
         'xl_puzzle_acc',
     ),
@@ -471,6 +473,8 @@ METRIC_DEFINITIONS['task_completion_score'] = MetricEntry(
 METRIC_DEFINITIONS['full_completion_rate'] = MetricEntry(
     baseline='quality.accuracy.ratio', metric_name='Full Completion Rate'
 )
+METRIC_DEFINITIONS['test_pass_rate'] = MetricEntry(baseline='quality.accuracy.ratio', metric_name='Test Pass Rate')
+METRIC_DEFINITIONS['resolved'] = MetricEntry(baseline='quality.accuracy.ratio', metric_name='Resolved Rate')
 METRIC_DEFINITIONS['refusal_rate'] = MetricEntry(baseline='quality.accuracy.ratio', metric_name='Refusal Rate')
 METRIC_DEFINITIONS['non_refusal_completion_score'] = MetricEntry(
     baseline='quality.score.ratio', metric_name='Non-refusal Completion Score'
