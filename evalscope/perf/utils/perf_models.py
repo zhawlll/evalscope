@@ -68,7 +68,7 @@ class BenchmarkSummary(BaseModel):
     avg_pd_handoff_overhead: Optional[float] = Field(None, alias=Metrics.AVERAGE_PD_HANDOFF_OVERHEAD)
     avg_output_tokens: float = Field(0.0, alias=Metrics.AVERAGE_OUTPUT_TOKENS_PER_REQUEST)
 
-    # --- Embedding / Rerank-specific ---
+    # --- Input throughput (all API types) ---
     input_token_throughput: float = Field(0.0, alias=Metrics.INPUT_TOKEN_THROUGHPUT)
 
     # --- Multi-turn (optional) ---
@@ -349,6 +349,30 @@ class PercentileResult(BaseModel):
     # -----------------------------------------------------------------------
 
     @classmethod
+    def average(cls, results: List[PercentileResult]) -> PercentileResult:
+        """Average matching percentile labels across responding repeats.
+
+        A missing measurement in any repeat leaves that percentile unmeasured.
+        Preserve the first table's order even when archives use different row orders.
+        """
+        if not results:
+            return cls()
+        tables = [{row.percentile: row for row in result.rows} for result in results]
+        rows = []
+        for label in tables[0]:
+            if not all(label in table for table in tables):
+                continue
+            means = {}
+            for field in PercentileRow.model_fields:
+                if field == 'percentile':
+                    continue
+                values = [getattr(table[label], field) for table in tables]
+                if all(value is not None and math.isfinite(value) for value in values):
+                    means[field] = sum(values) / len(values)
+            rows.append(PercentileRow(percentile=label, **means))
+        return cls(rows=rows)
+
+    @classmethod
     def from_transposed(cls, d: dict) -> 'PercentileResult':
         """Construct from the *transposed* dict produced by ``get_percentile_results``.
 
@@ -555,6 +579,12 @@ class RunData(BaseModel):
     requests: List[RequestRecord] = Field(default_factory=list)
     # open-loop mode: the target request rate (req/s); None for closed-loop.
     rate: Optional[float] = Field(default=None)
+    # SLA probes folded into this point. 1 for an ordinary sweep directory.
+    repeats: int = 1
+    # None unless this point aggregates SLA repeats. False when any repeat missed a request.
+    request_gate_passed: Optional[bool] = None
+    # Probe directories included in an aggregated SLA point, relative to the output directory.
+    source_dirs: List[str] = Field(default_factory=list)
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
@@ -588,12 +618,19 @@ class RunData(BaseModel):
         * closed-loop (``parallel_<N>_number_<M>``) → "Parallel N / Number M"
         * open-loop with a fixed rate               → "Rate R rps / Number M"
         * open-loop with no fixed rate (rate=-1)    → "Open-loop / Number M"
+
+        An aggregated SLA pressure appends ``N repeats / request gate passed|failed``.
         """
         if not self.is_open_loop:
-            return f'Parallel {self.parallel} / Number {self.number}'
-        if self.rate is not None and self.rate < 0:
-            return f'Open-loop / Number {self.number}'
-        return f'Rate {self.rate} rps / Number {self.number}'
+            label = f'Parallel {self.parallel} / Number {self.number}'
+        elif self.rate is not None and self.rate < 0:
+            label = f'Open-loop / Number {self.number}'
+        else:
+            label = f'Rate {self.rate} rps / Number {self.number}'
+        if self.repeats <= 1 or self.request_gate_passed is None:
+            return label
+        verdict = 'passed' if self.request_gate_passed else 'failed'
+        return f'{label} · {self.repeats} repeats / request gate {verdict}'
 
     @property
     def success_rate(self) -> float:

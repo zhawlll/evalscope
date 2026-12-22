@@ -99,6 +99,9 @@ class BenchmarkData:
     """Average decoded tokens per iteration: (completion_tokens - 1) / (n_chunks - 1).
     Approximates speculative decoding acceptance length L."""
 
+    api: Optional[str] = None
+    """Effective protocol for per-record routing, including failed requests."""
+
     def finalize(self, api_plugin, enable_pd_metrics: bool = False) -> None:
         """Parse token counts and compute all derived timing metrics.
 
@@ -402,7 +405,7 @@ class MetricsAccumulator:
                 else -1
             )
             qps = _safe_div(n, t)
-            # Deliberately population-wide: only used by embedding/rerank APIs
+            # Deliberately population-wide, for all API types.
             # Use wall_time (t) as denominator ? total_first_chunk_latency is the sum of
             # per-request latencies, which grows with concurrency and would make throughput
             # appear to decrease as parallelism increases (10x deviation at concurrency 10).
@@ -616,6 +619,7 @@ class BenchmarkMetrics:
     def _build_llm_fields(self, r: int, enable_pd_metrics: bool = False) -> dict:
         """Additional fields for LLM text-generation APIs."""
         fields = {
+            Metrics.INPUT_TOKEN_THROUGHPUT: round(self.avg_input_token_throughput, r),
             Metrics.OUTPUT_TOKEN_THROUGHPUT: round(self.avg_output_token_throughput, r),
             Metrics.TOTAL_TOKEN_THROUGHPUT: round(self.avg_total_token_throughput, r),
             Metrics.AVERAGE_OUTPUT_TOKENS_PER_REQUEST: round(self.avg_completion_tokens, r),
